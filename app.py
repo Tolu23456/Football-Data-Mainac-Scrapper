@@ -568,7 +568,7 @@ def show_overview_page():
                     # Odds availability
                     odds_cols = ['home_odds', 'draw_odds', 'away_odds']
                     if all(col in df.columns for col in odds_cols):
-                        odds_complete = df[odds_cols].notna().all(axis=1).sum()
+                        odds_complete = int(df[odds_cols].notna().all(axis=1).sum())
                         st.write(f"**Complete odds records:** {odds_complete} ({odds_complete/len(df)*100:.1f}%)")
                 
                 # Visualizations

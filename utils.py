@@ -7,7 +7,7 @@ import re
 import csv
 import pandas as pd
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import logging
 
 def setup_directories():
@@ -50,7 +50,7 @@ def normalize_team_name(team_name: str) -> str:
     # Apply mapping if exists
     return TEAM_NAME_MAPPING.get(clean_name, clean_name)
 
-def parse_odds(odds_str: str) -> float:
+def parse_odds(odds_str: str) -> Optional[float]:
     """Parse odds string to float, handling different formats."""
     if not odds_str or odds_str == '-' or odds_str == 'N/A':
         return None
@@ -62,7 +62,7 @@ def parse_odds(odds_str: str) -> float:
     except (ValueError, TypeError):
         return None
 
-def standardize_date(date_str: str) -> str:
+def standardize_date(date_str: str) -> Optional[str]:
     """Standardize date format to YYYY-MM-DD."""
     if not date_str:
         return None
