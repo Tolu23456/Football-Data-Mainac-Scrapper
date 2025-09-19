@@ -33,7 +33,7 @@ class DataCleaner:
         self.outlier_stats = {}
         self.quality_scores = {}
     
-    def clean_dataframe(self, df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    def clean_dataframe(self, df: pd.DataFrame, options: Dict[str, Any] = None) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         """
         Perform comprehensive cleaning on the dataframe.
         
@@ -69,20 +69,30 @@ class DataCleaner:
         # Step 6: Clean and validate odds
         cleaned_df = self._clean_odds(cleaned_df)
         
-        # Step 7: Advanced outlier detection
-        cleaned_df = self._detect_and_handle_outliers(cleaned_df)
+        # Initialize options with defaults
+        if options is None:
+            options = {}
         
-        # Step 8: Statistical validation of odds
-        cleaned_df = self._statistical_odds_validation(cleaned_df)
+        # Step 7: Remove duplicates (standard or enhanced)
+        if options.get('enhanced_duplicates', True):
+            cleaned_df = self._advanced_duplicate_detection(cleaned_df)
+        else:
+            cleaned_df = self._remove_duplicates(cleaned_df)
         
-        # Step 9: Enhanced duplicate detection
-        cleaned_df = self._advanced_duplicate_detection(cleaned_df)
+        # Step 8: Advanced outlier detection (optional)
+        if options.get('detect_outliers', True):
+            cleaned_df = self._detect_and_handle_outliers(cleaned_df)
+        
+        # Step 9: Statistical validation of odds (optional)
+        if options.get('statistical_validation', True):
+            cleaned_df = self._statistical_odds_validation(cleaned_df)
         
         # Step 10: Generate/fix match IDs
         cleaned_df = self._fix_match_ids(cleaned_df)
         
-        # Step 11: Calculate data quality scores
-        self._calculate_quality_scores(cleaned_df)
+        # Step 11: Calculate data quality scores (optional)
+        if options.get('quality_scoring', True):
+            self._calculate_quality_scores(cleaned_df)
         
         # Step 12: Final validation and filtering
         cleaned_df = self._final_validation(cleaned_df)
@@ -819,6 +829,273 @@ class DataCleaner:
         logger.info(f"Saved {len(df_to_save)} cleaned records to {filepath}")
         
         return filepath
+    
+    def export_for_ai_training(self, df: pd.DataFrame, 
+                              base_filename: str = None, 
+                              formats: List[str] = None) -> Dict[str, str]:
+        """Export cleaned data in multiple formats optimized for AI training."""
+        if formats is None:
+            formats = ['csv', 'json', 'parquet']
+        
+        if base_filename is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            base_filename = f"ai_training_data_{timestamp}"
+        
+        # Sanitize filename for security (prevent directory traversal)
+        import re
+        if '.' in base_filename:
+            base_filename = base_filename.split('.')[0]
+        
+        # Only allow safe characters: letters, numbers, underscore, hyphen
+        base_filename = re.sub(r'[^a-zA-Z0-9_-]', '_', base_filename)
+        base_filename = base_filename.strip('_-')  # Remove leading/trailing separators
+        
+        if not base_filename:  # Fallback if filename becomes empty
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            base_filename = f"ai_training_data_{timestamp}"
+        
+        exported_files = {}
+        
+        # Prepare data for AI training
+        ai_df = self._prepare_ai_dataset(df.copy())
+        
+        logger.info(f"Exporting {len(ai_df)} records in {len(formats)} formats...")
+        
+        # Export in requested formats
+        for format_type in formats:
+            try:
+                if format_type.lower() == 'csv':
+                    filepath = f"data/cleaned/{base_filename}.csv"
+                    save_to_csv(ai_df.to_dict('records'), filepath)
+                    exported_files['csv'] = filepath
+                
+                elif format_type.lower() == 'json':
+                    filepath = f"data/cleaned/{base_filename}.json"
+                    self._export_json(ai_df, filepath)
+                    exported_files['json'] = filepath
+                
+                elif format_type.lower() == 'parquet':
+                    filepath = f"data/cleaned/{base_filename}.parquet"
+                    self._export_parquet(ai_df, filepath)
+                    exported_files['parquet'] = filepath
+                
+                logger.info(f"Exported {format_type.upper()}: {filepath}")
+                
+            except Exception as e:
+                logger.error(f"Failed to export {format_type}: {str(e)}")
+                continue
+        
+        # Create export metadata
+        metadata_file = self._create_export_metadata(ai_df, base_filename, exported_files)
+        exported_files['metadata'] = metadata_file
+        
+        return exported_files
+    
+    def _prepare_ai_dataset(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Prepare dataset specifically for AI training."""
+        logger.info("Preparing dataset for AI training...")
+        
+        # Select and order columns for AI training
+        ai_columns = [
+            'match_id', 'date', 'league', 'home_team', 'away_team',
+            'home_odds', 'draw_odds', 'away_odds',
+            'over_2_5_odds', 'under_2_5_odds',
+            'both_teams_score_yes', 'both_teams_score_no',
+            'source'
+        ]
+        
+        # Keep only available columns
+        available_columns = [col for col in ai_columns if col in df.columns]
+        ai_df = df[available_columns].copy()
+        
+        # Convert odds to float for consistency
+        odds_columns = [col for col in available_columns if 'odds' in col]
+        for col in odds_columns:
+            ai_df[col] = pd.to_numeric(ai_df[col], errors='coerce')
+        
+        # Add derived features for AI training
+        ai_df = self._add_ai_features(ai_df)
+        
+        # Sort by date and match_id for consistent ordering
+        if 'date' in ai_df.columns:
+            ai_df = ai_df.sort_values(['date', 'match_id'])
+        
+        # Reset index for clean export
+        ai_df = ai_df.reset_index(drop=True)
+        
+        logger.info(f"AI dataset prepared: {len(ai_df)} records, {len(ai_df.columns)} features")
+        return ai_df
+    
+    def _add_ai_features(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Add derived features useful for AI training."""
+        logger.info("Adding AI training features...")
+        
+        # Add implied probabilities from odds
+        if all(col in df.columns for col in ['home_odds', 'draw_odds', 'away_odds']):
+            df['home_probability'] = 1 / df['home_odds'].replace(0, np.nan)
+            df['draw_probability'] = 1 / df['draw_odds'].replace(0, np.nan)
+            df['away_probability'] = 1 / df['away_odds'].replace(0, np.nan)
+            
+            # Normalize probabilities (remove bookmaker margin)
+            prob_sum = df['home_probability'] + df['draw_probability'] + df['away_probability']
+            df['home_probability_norm'] = df['home_probability'] / prob_sum
+            df['draw_probability_norm'] = df['draw_probability'] / prob_sum
+            df['away_probability_norm'] = df['away_probability'] / prob_sum
+            
+            # Add market efficiency indicators
+            df['total_probability'] = prob_sum
+            df['bookmaker_margin'] = (prob_sum - 1) * 100  # Margin as percentage
+        
+        # Add categorical encodings for teams
+        if 'home_team' in df.columns and 'away_team' in df.columns:
+            # Create team ID mappings
+            all_teams = pd.concat([df['home_team'], df['away_team']]).dropna().unique()
+            team_mapping = {team: idx for idx, team in enumerate(sorted(all_teams))}
+            
+            df['home_team_id'] = df['home_team'].map(team_mapping)
+            df['away_team_id'] = df['away_team'].map(team_mapping)
+            df['total_teams'] = len(all_teams)
+        
+        # Add temporal features
+        if 'date' in df.columns:
+            try:
+                dates = pd.to_datetime(df['date'], errors='coerce')
+                df['year'] = dates.dt.year
+                df['month'] = dates.dt.month
+                df['day_of_week'] = dates.dt.dayofweek
+                df['quarter'] = dates.dt.quarter
+                df['is_weekend'] = dates.dt.dayofweek >= 5
+            except Exception:
+                logger.warning("Could not add temporal features")
+        
+        # Add over/under probability features
+        if all(col in df.columns for col in ['over_2_5_odds', 'under_2_5_odds']):
+            df['over_2_5_probability'] = 1 / df['over_2_5_odds'].replace(0, np.nan)
+            df['under_2_5_probability'] = 1 / df['under_2_5_odds'].replace(0, np.nan)
+            
+            # Normalize over/under probabilities
+            ou_sum = df['over_2_5_probability'] + df['under_2_5_probability']
+            df['over_2_5_probability_norm'] = df['over_2_5_probability'] / ou_sum
+            df['under_2_5_probability_norm'] = df['under_2_5_probability'] / ou_sum
+        
+        # Add both teams to score features
+        if all(col in df.columns for col in ['both_teams_score_yes', 'both_teams_score_no']):
+            df['btts_yes_probability'] = 1 / df['both_teams_score_yes'].replace(0, np.nan)
+            df['btts_no_probability'] = 1 / df['both_teams_score_no'].replace(0, np.nan)
+            
+            # Normalize BTTS probabilities
+            btts_sum = df['btts_yes_probability'] + df['btts_no_probability']
+            df['btts_yes_probability_norm'] = df['btts_yes_probability'] / btts_sum
+            df['btts_no_probability_norm'] = df['btts_no_probability'] / btts_sum
+        
+        return df
+    
+    def _export_json(self, df: pd.DataFrame, filepath: str) -> None:
+        """Export data to JSON format optimized for AI training."""
+        import os
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        
+        # Convert to JSON with proper handling of NaN values
+        json_data = df.to_dict('records')
+        
+        # Clean NaN values for JSON compatibility
+        for record in json_data:
+            for key, value in record.items():
+                if pd.isna(value):
+                    record[key] = None
+        
+        import json
+        with open(filepath, 'w') as f:
+            json.dump({
+                'metadata': {
+                    'export_date': datetime.now().isoformat(),
+                    'total_records': len(df),
+                    'total_features': len(df.columns),
+                    'features': list(df.columns)
+                },
+                'data': json_data
+            }, f, indent=2, default=str)
+    
+    def _export_parquet(self, df: pd.DataFrame, filepath: str) -> None:
+        """Export data to Parquet format for efficient storage and loading."""
+        try:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+            
+            import os
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            
+            # Convert DataFrame to PyArrow Table
+            table = pa.Table.from_pandas(df)
+            
+            # Write to Parquet with compression
+            pq.write_table(table, filepath, compression='snappy')
+            
+        except ImportError:
+            try:
+                # Fallback to pandas parquet if pyarrow not available
+                import os
+                os.makedirs(os.path.dirname(filepath), exist_ok=True)
+                df.to_parquet(filepath, compression='snappy', index=False)
+            except ImportError:
+                # If no parquet support at all, raise informative error
+                raise ImportError("Parquet export requires 'pyarrow' or 'fastparquet'. Install with: pip install pyarrow")
+    
+    def _create_export_metadata(self, df: pd.DataFrame, base_filename: str, 
+                               exported_files: Dict[str, str]) -> str:
+        """Create metadata file for the exported dataset."""
+        metadata = {
+            'export_info': {
+                'export_date': datetime.now().isoformat(),
+                'base_filename': base_filename,
+                'total_records': len(df),
+                'total_features': len(df.columns),
+                'exported_formats': list(exported_files.keys())
+            },
+            'data_quality': self.quality_scores,
+            'cleaning_statistics': self.cleaning_stats,
+            'feature_descriptions': {
+                'match_id': 'Unique identifier for each match',
+                'date': 'Match date in YYYY-MM-DD format',
+                'league': 'Football league or competition',
+                'home_team': 'Home team name',
+                'away_team': 'Away team name',
+                'home_odds': 'Decimal odds for home team win',
+                'draw_odds': 'Decimal odds for draw',
+                'away_odds': 'Decimal odds for away team win',
+                'home_probability': 'Implied probability for home win',
+                'draw_probability': 'Implied probability for draw',
+                'away_probability': 'Implied probability for away win',
+                'home_probability_norm': 'Normalized probability for home win',
+                'draw_probability_norm': 'Normalized probability for draw',
+                'away_probability_norm': 'Normalized probability for away win',
+                'total_probability': 'Sum of implied probabilities (includes margin)',
+                'bookmaker_margin': 'Bookmaker margin as percentage',
+                'home_team_id': 'Numerical encoding for home team',
+                'away_team_id': 'Numerical encoding for away team',
+                'year': 'Year extracted from match date',
+                'month': 'Month extracted from match date',
+                'day_of_week': 'Day of week (0=Monday, 6=Sunday)',
+                'quarter': 'Quarter of the year (1-4)',
+                'is_weekend': 'Boolean indicating if match is on weekend'
+            },
+            'usage_recommendations': {
+                'csv': 'Best for spreadsheet analysis and simple ML frameworks',
+                'json': 'Best for web APIs and JavaScript-based ML libraries',
+                'parquet': 'Best for big data frameworks (Spark, Dask) and Python ML pipelines'
+            }
+        }
+        
+        metadata_filepath = f"data/cleaned/{base_filename}_metadata.json"
+        import os
+        os.makedirs(os.path.dirname(metadata_filepath), exist_ok=True)
+        
+        import json
+        with open(metadata_filepath, 'w') as f:
+            json.dump(metadata, f, indent=2, default=str)
+        
+        logger.info(f"Export metadata saved to: {metadata_filepath}")
+        return metadata_filepath
     
     def get_cleaning_summary(self) -> Dict[str, Any]:
         """Get a summary of the cleaning process."""

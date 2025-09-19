@@ -264,15 +264,46 @@ def show_cleaning_page():
                 standardize_dates = st.checkbox("Standardize date formats", value=True)
                 validate_data = st.checkbox("Validate final data", value=True)
             
+            # Advanced cleaning options
+            st.subheader("Advanced Options")
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                detect_outliers = st.checkbox("Detect and handle outliers", value=True)
+                statistical_validation = st.checkbox("Statistical validation", value=True)
+            with col2:
+                enhanced_duplicates = st.checkbox("Enhanced duplicate detection", value=True)
+                quality_scoring = st.checkbox("Calculate quality scores", value=True)
+            
+            # AI Export options
+            st.subheader("AI Training Export")
+            
+            export_formats = st.multiselect(
+                "Select export formats for AI training:",
+                ['CSV', 'JSON', 'Parquet'],
+                default=['CSV', 'JSON']
+            )
+            
+            export_filename = st.text_input(
+                "Export filename (optional):",
+                placeholder="ai_training_data"
+            )
+            
             # Start cleaning
-            if st.button("🧹 Start Cleaning", type="primary"):
+            if st.button("🧹 Start Cleaning & Export", type="primary"):
                 clean_data_file(file_path, {
                     'remove_duplicates': remove_duplicates,
                     'standardize_names': standardize_names,
                     'clean_odds': clean_odds,
                     'fill_missing': fill_missing,
                     'standardize_dates': standardize_dates,
-                    'validate_data': validate_data
+                    'validate_data': validate_data,
+                    'detect_outliers': detect_outliers,
+                    'statistical_validation': statistical_validation,
+                    'enhanced_duplicates': enhanced_duplicates,
+                    'quality_scoring': quality_scoring,
+                    'export_formats': [f.lower() for f in export_formats],
+                    'export_filename': export_filename if export_filename else None
                 })
         
         except Exception as e:
@@ -286,12 +317,23 @@ def clean_data_file(input_path, options):
             df = pd.read_csv(input_path)
             
             cleaner = DataCleaner()
-            cleaned_df, stats = cleaner.clean_dataframe(df)
+            cleaned_df, stats = cleaner.clean_dataframe(df, options)
             
             # Save cleaned data
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
             output_filename = f"cleaned_{os.path.basename(input_path).replace('.csv', '')}_{timestamp}.csv"
             output_path = cleaner.save_cleaned_data(cleaned_df, output_filename)
+        
+        # AI Export if requested
+        exported_files = {}
+        if options.get('export_formats'):
+            with st.spinner("Exporting for AI training..."):
+                export_filename = options.get('export_filename') or f"ai_training_data_{timestamp}"
+                exported_files = cleaner.export_for_ai_training(
+                    cleaned_df, 
+                    export_filename, 
+                    options['export_formats']
+                )
         
         # Display results
         st.success("🎉 Data cleaning completed!")
@@ -307,9 +349,71 @@ def clean_data_file(input_path, options):
         with col3:
             st.metric("Records Removed", stats['records_removed'])
         
+        # Show quality scores if available
+        if hasattr(cleaner, 'quality_scores') and cleaner.quality_scores:
+            st.subheader("Data Quality Scores")
+            quality_scores = cleaner.quality_scores.get('detailed_scores', {})
+            
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                completeness = quality_scores.get('completeness', 0)
+                st.metric("Completeness", f"{completeness:.1%}")
+            with col2:
+                odds_availability = quality_scores.get('odds_availability', 0)
+                st.metric("Odds Availability", f"{odds_availability:.1%}")
+            with col3:
+                consistency = quality_scores.get('consistency', 0)
+                st.metric("Consistency", f"{consistency:.1%}")
+            with col4:
+                overall_score = cleaner.quality_scores.get('overall_score', 0)
+                st.metric("Overall Quality", f"{overall_score:.1%}")
+        
         # Detailed stats
         with st.expander("Detailed Cleaning Statistics"):
             st.json(stats)
+        
+        # Show export results
+        if exported_files:
+            st.subheader("AI Training Export Results")
+            
+            for format_type, filepath in exported_files.items():
+                if format_type != 'metadata':
+                    st.success(f"✅ {format_type.upper()} exported: `{filepath}`")
+            
+            if 'metadata' in exported_files:
+                st.info(f"📝 Metadata: `{exported_files['metadata']}`")
+            
+            # Show enhanced dataset info
+            with st.expander("AI Training Dataset Features"):
+                feature_count = len(cleaned_df.columns)
+                st.write(f"**Enhanced dataset with {feature_count} features:**")
+                
+                # Show feature categories
+                basic_features = ['match_id', 'date', 'league', 'home_team', 'away_team']
+                odds_features = [col for col in cleaned_df.columns if 'odds' in col]
+                probability_features = [col for col in cleaned_df.columns if 'probability' in col]
+                temporal_features = [col for col in cleaned_df.columns if col in ['year', 'month', 'day_of_week', 'quarter', 'is_weekend']]
+                
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.write("**Basic Features:**")
+                    for feature in basic_features:
+                        if feature in cleaned_df.columns:
+                            st.write(f"• {feature}")
+                    
+                    st.write("**Odds Features:**")
+                    for feature in odds_features[:5]:  # Show first 5
+                        st.write(f"• {feature}")
+                
+                with col2:
+                    st.write("**Probability Features:**")
+                    for feature in probability_features[:5]:  # Show first 5
+                        st.write(f"• {feature}")
+                    
+                    st.write("**Temporal Features:**")
+                    for feature in temporal_features:
+                        if feature in cleaned_df.columns:
+                            st.write(f"• {feature}")
         
         # Preview cleaned data
         st.subheader("Cleaned Data Preview")
