@@ -1,0 +1,126 @@
+{
+  "export_info": {
+    "export_date": "2025-09-19T10:48:36.428340",
+    "base_filename": "ai_data",
+    "total_records": 0,
+    "total_features": 0,
+    "exported_formats": [
+      "csv"
+    ]
+  },
+  "data_quality": {
+    "overall_score": 0.0,
+    "detailed_scores": {}
+  },
+  "cleaning_statistics": {
+    "original_count": 26,
+    "column_cleaning": {
+      "original_columns": 15,
+      "mapped_columns": 0,
+      "added_columns": 0
+    },
+    "missing_values": {
+      "original_missing": 208,
+      "final_missing": 0,
+      "filled_values": 208
+    },
+    "data_types": {
+      "conversions_performed": 15
+    },
+    "team_names": {
+      "standardized_names": "0",
+      "same_team_matches_removed": 0
+    },
+    "dates": {
+      "date_conversions": 0,
+      "invalid_dates_removed": 0
+    },
+    "odds": {
+      "invalid_odds_removed": "0",
+      "rows_without_main_odds": 0
+    },
+    "odds_validation": {
+      "home_odds": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "draw_odds": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "away_odds": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "over_2_5_odds": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "under_2_5_odds": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "both_teams_score_yes": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      },
+      "both_teams_score_no": {
+        "valid_count": 0,
+        "reasonable_count": 0,
+        "suspicious_low": 0,
+        "suspicious_high": 0
+      }
+    },
+    "match_ids": {
+      "generated_ids": 0
+    },
+    "final_validation": {
+      "records_removed": 0
+    },
+    "final_count": 0,
+    "records_removed": 26,
+    "removal_percentage": 100.0
+  },
+  "feature_descriptions": {
+    "match_id": "Unique identifier for each match",
+    "date": "Match date in YYYY-MM-DD format",
+    "league": "Football league or competition",
+    "home_team": "Home team name",
+    "away_team": "Away team name",
+    "home_odds": "Decimal odds for home team win",
+    "draw_odds": "Decimal odds for draw",
+    "away_odds": "Decimal odds for away team win",
+    "home_probability": "Implied probability for home win",
+    "draw_probability": "Implied probability for draw",
+    "away_probability": "Implied probability for away win",
+    "home_probability_norm": "Normalized probability for home win",
+    "draw_probability_norm": "Normalized probability for draw",
+    "away_probability_norm": "Normalized probability for away win",
+    "total_probability": "Sum of implied probabilities (includes margin)",
+    "bookmaker_margin": "Bookmaker margin as percentage",
+    "home_team_id": "Numerical encoding for home team",
+    "away_team_id": "Numerical encoding for away team",
+    "year": "Year extracted from match date",
+    "month": "Month extracted from match date",
+    "day_of_week": "Day of week (0=Monday, 6=Sunday)",
+    "quarter": "Quarter of the year (1-4)",
+    "is_weekend": "Boolean indicating if match is on weekend"
+  },
+  "usage_recommendations": {
+    "csv": "Best for spreadsheet analysis and simple ML frameworks",
+    "json": "Best for web APIs and JavaScript-based ML libraries",
+    "parquet": "Best for big data frameworks (Spark, Dask) and Python ML pipelines"
+  }
+}
