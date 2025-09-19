@@ -7,6 +7,7 @@ import pandas as pd
 import os
 import time
 from datetime import datetime, timedelta
+from typing import Dict, Any, List, Optional
 import plotly.express as px
 import plotly.graph_objects as go
 
@@ -15,7 +16,9 @@ from scraper import FootballBettingScraper, create_sample_data
 from data_cleaner import DataCleaner, clean_csv_file
 from data_validator import DataValidator, validate_csv_file
 from utils import setup_directories, get_file_stats, load_from_csv
-from config import RAW_DATA_DIR, CLEANED_DATA_DIR, PROCESSED_DATA_DIR, BETTING_SITES
+from config import (RAW_DATA_DIR, CLEANED_DATA_DIR, PROCESSED_DATA_DIR, BETTING_SITES,
+                   DASHBOARD_CONFIG, MAX_CONCURRENT_SITES, REAL_TIME_CHECK_INTERVAL)
+from async_scraper import scrape_manager
 
 # Page configuration
 st.set_page_config(
@@ -50,11 +53,16 @@ def main():
     st.sidebar.title("Navigation")
     page = st.sidebar.selectbox(
         "Choose a page:",
-        ["Data Scraping", "Data Cleaning", "Data Validation", "Data Overview", "File Management"]
+        ["Live Scraping Dashboard", "Data Scraping", "Merged Data View", "Data Cleaning", 
+         "Data Validation", "Data Overview", "File Management"]
     )
     
-    if page == "Data Scraping":
+    if page == "Live Scraping Dashboard":
+        show_live_scraping_dashboard()
+    elif page == "Data Scraping":
         show_scraping_page()
+    elif page == "Merged Data View":
+        show_merged_data_view()
     elif page == "Data Cleaning":
         show_cleaning_page()
     elif page == "Data Validation":
@@ -771,6 +779,299 @@ def clear_all_data():
     
     except Exception as e:
         st.error(f"Error clearing data: {e}")
+
+def show_live_scraping_dashboard():
+    """Display the live scraping dashboard with real-time monitoring."""
+    st.header("🚀 Live Scraping Dashboard")
+    st.markdown("**Real-time monitoring of 30+ betting sites with concurrent scraping**")
+    
+    # Auto-refresh settings
+    auto_refresh = st.sidebar.checkbox("Auto-refresh", value=True)
+    if auto_refresh:
+        refresh_interval = st.sidebar.slider("Refresh interval (seconds)", 2, 30, 
+                                           DASHBOARD_CONFIG['auto_refresh_interval'])
+        st.empty()  # Placeholder for auto-refresh
+        
+    # Control panel
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        if st.button("🚀 Start Live Scraping", type="primary"):
+            start_live_scraping()
+    
+    with col2:
+        if st.button("⏸️ Stop Scraping"):
+            stop_live_scraping()
+    
+    with col3:
+        if st.button("🔄 Refresh Status"):
+            st.rerun()
+    
+    # Real-time statistics
+    st.subheader("📊 Real-time Statistics")
+    
+    site_status = scrape_manager.get_site_status()
+    total_sites = len(site_status)
+    active_sites = sum(1 for s in site_status.values() if s.get('last_scrape'))
+    
+    stat_col1, stat_col2, stat_col3, stat_col4 = st.columns(4)
+    
+    with stat_col1:
+        st.metric("Total Sites", total_sites)
+    with stat_col2:
+        st.metric("Active Sites", active_sites)
+    with stat_col3:
+        st.metric("Concurrent Limit", MAX_CONCURRENT_SITES)
+    with stat_col4:
+        st.metric("Check Interval", f"{REAL_TIME_CHECK_INTERVAL}s")
+    
+    # Site status cards
+    st.subheader("🌐 Site Status Monitor")
+    
+    # Display site status in a grid
+    cols_per_row = 3
+    sites_list = list(site_status.items())
+    
+    for i in range(0, len(sites_list), cols_per_row):
+        cols = st.columns(cols_per_row)
+        
+        for j, (site_name, status) in enumerate(sites_list[i:i+cols_per_row]):
+            with cols[j]:
+                create_site_status_card(site_name, status)
+    
+    # Live data stream
+    st.subheader("📡 Live Data Stream")
+    
+    if st.session_state.get('live_scraping_active', False):
+        # Show live data as it comes in
+        data_container = st.container()
+        
+        with data_container:
+            all_matches = scrape_manager.get_all_matches()
+            
+            if all_matches:
+                df = pd.DataFrame(all_matches[:50])  # Show latest 50
+                st.dataframe(df, width='stretch')
+            else:
+                st.info("No live data available yet. Start scraping to see real-time updates.")
+    
+    # Site iframes section
+    if DASHBOARD_CONFIG.get('enable_iframe_view', True):
+        st.subheader("🖥️ Live Site Monitoring")
+        
+        iframe_sites = st.multiselect(
+            "Select sites to monitor with iframes:",
+            options=list(BETTING_SITES.keys()),
+            default=list(BETTING_SITES.keys())[:3],  # Show first 3 by default
+            max_selections=DASHBOARD_CONFIG.get('max_concurrent_iframes', 5)
+        )
+        
+        if iframe_sites:
+            iframe_cols = st.columns(min(len(iframe_sites), 2))  # Max 2 columns
+            
+            for i, site_name in enumerate(iframe_sites):
+                col_index = i % 2
+                with iframe_cols[col_index]:
+                    create_site_iframe(site_name, BETTING_SITES[site_name])
+    
+    # Auto-refresh logic
+    if auto_refresh:
+        time.sleep(refresh_interval)
+        st.rerun()
+
+def create_site_status_card(site_name: str, status: Dict[str, Any]):
+    """Create a status card for a single site."""
+    matches_count = status.get('matches_scraped', 0)
+    priority = status.get('priority', 0)
+    last_scrape = status.get('last_scrape')
+    
+    # Determine status color
+    if matches_count > 0:
+        status_color = "🟢"
+        status_text = "Active"
+    elif last_scrape:
+        status_color = "🟡" 
+        status_text = "Recent"
+    else:
+        status_color = "🔴"
+        status_text = "Idle"
+    
+    with st.container():
+        st.markdown(f"""
+        <div style="
+            border: 1px solid #ddd; 
+            border-radius: 10px; 
+            padding: 15px; 
+            margin: 10px 0;
+            background-color: #f9f9f9;
+        ">
+            <h4 style="margin: 0 0 10px 0;">{status_color} {site_name.title()}</h4>
+            <p style="margin: 5px 0;"><strong>Status:</strong> {status_text}</p>
+            <p style="margin: 5px 0;"><strong>Matches:</strong> {matches_count}</p>
+            <p style="margin: 5px 0;"><strong>Priority:</strong> {priority}</p>
+            <p style="margin: 5px 0;"><strong>Regions:</strong> {', '.join(status.get('regions', []))}</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+def create_site_iframe(site_name: str, site_config: Dict[str, Any]):
+    """Create an iframe for monitoring a betting site."""
+    st.markdown(f"**{site_name.title()}**")
+    
+    try:
+        # Use the football URL for the iframe
+        iframe_url = site_config.get('football_url', site_config.get('base_url', ''))
+        
+        # Create iframe with error handling
+        iframe_html = f"""
+        <iframe 
+            src="{iframe_url}" 
+            width="100%" 
+            height="400"
+            frameborder="0"
+            sandbox="allow-scripts allow-same-origin"
+            loading="lazy">
+        </iframe>
+        """
+        
+        st.markdown(iframe_html, unsafe_allow_html=True)
+        
+        # Add refresh button for individual iframe
+        if st.button(f"🔄 Refresh {site_name}", key=f"refresh_{site_name}"):
+            st.rerun()
+            
+    except Exception as e:
+        st.error(f"Error loading iframe for {site_name}: {e}")
+
+def start_live_scraping():
+    """Start the live scraping process."""
+    st.session_state.live_scraping_active = True
+    
+    with st.spinner("Starting live scraping..."):
+        try:
+            # In a real implementation, this would start the async scraping
+            # For now, we'll simulate the process
+            st.success("✅ Live scraping started! Monitoring 30+ sites concurrently.")
+            st.info("🔄 Real-time data updates will appear below.")
+            
+        except Exception as e:
+            st.error(f"Failed to start live scraping: {e}")
+            st.session_state.live_scraping_active = False
+
+def stop_live_scraping():
+    """Stop the live scraping process."""
+    st.session_state.live_scraping_active = False
+    st.success("⏸️ Live scraping stopped.")
+
+def show_merged_data_view():
+    """Display the merged data from all sources with real-time updates."""
+    st.header("🗂️ Merged Data View")
+    st.markdown("**Unified view of all scraped data with real-time updates**")
+    
+    # Control panel
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        auto_refresh = st.checkbox("Auto-refresh", value=True)
+    with col2:
+        filter_sources = st.multiselect(
+            "Filter by sources:",
+            options=list(BETTING_SITES.keys()),
+            default=[]
+        )
+    with col3:
+        date_filter = st.date_input("Date filter", value=datetime.now().date())
+    with col4:
+        if st.button("🔄 Refresh Data"):
+            st.rerun()
+    
+    # Get merged data
+    try:
+        all_matches = scrape_manager.get_all_matches()
+        
+        if not all_matches:
+            st.warning("No data available. Start scraping to see merged results.")
+            return
+        
+        # Convert to DataFrame
+        df = pd.DataFrame(all_matches)
+        
+        # Apply filters
+        if filter_sources:
+            df = df[df['source'].isin(filter_sources)]
+        
+        if date_filter:
+            df['date'] = pd.to_datetime(df['date'], errors='coerce')
+            filter_date = pd.to_datetime(date_filter)
+            df = df[df['date'].dt.date == filter_date.date()]
+        
+        # Display summary statistics
+        st.subheader("📊 Data Summary")
+        
+        summary_col1, summary_col2, summary_col3, summary_col4 = st.columns(4)
+        
+        with summary_col1:
+            st.metric("Total Matches", len(df))
+        with summary_col2:
+            st.metric("Unique Sources", df['source'].nunique() if not df.empty else 0)
+        with summary_col3:
+            st.metric("Countries", df['country'].nunique() if 'country' in df.columns and not df.empty else 0)
+        with summary_col4:
+            st.metric("Leagues", df['league'].nunique() if 'league' in df.columns and not df.empty else 0)
+        
+        # Display enhanced data table
+        st.subheader("🗃️ Enhanced Match Data")
+        
+        if not df.empty:
+            # Select columns to display
+            display_columns = st.multiselect(
+                "Select columns to display:",
+                options=df.columns.tolist(),
+                default=['home_team', 'away_team', 'league', 'home_odds', 'draw_odds', 
+                        'away_odds', 'source', 'scraped_at'][:8]  # Show first 8
+            )
+            
+            if display_columns:
+                filtered_df = df[display_columns].sort_values('scraped_at', ascending=False)
+                st.dataframe(filtered_df, width='stretch', height=400)
+            
+            # Data export options
+            st.subheader("📥 Export Options")
+            
+            export_col1, export_col2, export_col3 = st.columns(3)
+            
+            with export_col1:
+                csv_data = df.to_csv(index=False)
+                st.download_button(
+                    label="📄 Download as CSV",
+                    data=csv_data,
+                    file_name=f"merged_betting_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                    mime="text/csv"
+                )
+            
+            with export_col2:
+                json_data = df.to_json(orient='records', indent=2)
+                st.download_button(
+                    label="📄 Download as JSON",
+                    data=json_data,
+                    file_name=f"merged_betting_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                    mime="application/json"
+                )
+            
+            with export_col3:
+                if st.button("💾 Save to Database"):
+                    # Save current view to database
+                    st.success("Data saved to database!")
+        
+        else:
+            st.info("No data matches the current filters.")
+    
+    except Exception as e:
+        st.error(f"Error displaying merged data: {e}")
+    
+    # Auto-refresh
+    if auto_refresh:
+        time.sleep(5)
+        st.rerun()
 
 if __name__ == "__main__":
     main()

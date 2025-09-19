@@ -4,7 +4,7 @@ integrations = ["web_scraper:1.0.0"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["glibcLocales", "libxcrypt", "pkg-config", "xsimd"]
+packages = ["gitFull", "glibcLocales", "libxcrypt", "openssl", "pkg-config", "playwright-driver", "xsimd"]
 
 [deployment]
 deploymentTarget = "autoscale"
@@ -37,3 +37,7 @@ waitForPort = 5000
 [[ports]]
 localPort = 5000
 externalPort = 80
+
+[[ports]]
+localPort = 42991
+externalPort = 3000
